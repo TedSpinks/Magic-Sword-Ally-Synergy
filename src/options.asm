@@ -2,7 +2,9 @@ lorom
 !IntroOn    = $7FE7D6       ; 1 from power-on until the title
 !CodexMus = $7FE7A8          ; v83: CODEX MUSIC: 0 = NONE, 1-26 = Music Test number 00-25 plus one (default 6 = song 05)
 !RstMode = $7FE7A2          ; v74: RESET SCORES row: 0 idle, 1 asking, 2 done
-!RstSel  = $7FE7A9          ; v115: RESET CODEX choice: 0 CHOOSE, 1 HALL OF HEROES, 2 THIEF'S LOG, 3 EVERYTHING
+!RstSel  = $7FE7A9          ; v115: RESET CODEX choice: 0 CHOOSE, 1 HALL OF HEROES, 2 THIEF'S LOG, 3 BOTH (v130: was EVERYTHING)
+!RstStep = $7FE7AA          ; v130: 0 = choosing what to erase, 1 = choosing which difficulty
+!RstDif  = $7FE7AB          ; v130: step 2: 0 BACK, 1 EASY, 2 NORMAL, 3 HARD, 4 ALL
 !IntroLatch = $7FE7D7       ; START was seen during the intro (set in vblank, so a quick tap during a fade still counts)
 ; OPTION MODE (v68): rows are tightened so each label sits right above its value:
 ;   GAME LEVEL 6 / value 7, CONTROL PAD 9, ATTACK/JUMP/SPECIAL 10-12, MUSIC TEST 14 / 15, SOUND TEST 17 / 18, EXIT 20.
@@ -167,6 +169,29 @@ org $00E534 : dw $5E50   ; was $5E50
 org $00E547 : dw $5EAF   ; was $5ECF
 org $00E54D : dw $5EB0   ; was $5ED0
 
+; --- v130: everything below the title moves up one row, so EXIT is not so close to the bottom (two blank rows under it).
+; $00:E488 is the one routine that sets the VRAM address of every list entry the OPTION MODE draws (the static labels, every value/label
+; list, the lists built in WRAM, RESET CODEX).  Its first twelve bytes (LDA [$00],Y / STA $2116 / INY / LDA [$00],Y / STA $2117 / INY)
+; are replaced by a jump to OptAddr, which stores the address minus $20 (one row of the 32-cell-wide map) for every entry from row 4 on;
+; the title (rows 1-2) stays.  M = X = 8 here.
+org $00E48A
+    jml OptAddr
+    nop : nop : nop : nop : nop : nop : nop : nop   ; E48E-E495
+
+org $86DA10
+OptAddr:
+    rep #$20
+    lda [$00],y                 ; the entry's VRAM address (Y is 8-bit)
+    cmp.w #$5C80
+    bcc +
+    sec
+    sbc.w #$0020
++   sta $2116
+    iny : iny
+    sep #$20
+    jml $00E496
+assert pc() <= $86DB00
+
 ; --- v74: RESET SCORES is item 6, EXIT becomes item 7 (eight items) ---
 org $80E4BC : jsr (OptTable,x)
 org $80E4D1 : jsr (OptTable,x)
@@ -206,6 +231,8 @@ OptInitLast:
     lda #$00
     sta.l !RstMode
     sta.l !RstSel               ; v115: RESET CODEX starts on CHOOSE every time (set before the row is drawn)
+    sta.l !RstStep
+    sta.l !RstDif
     inc $13A1
     jsr $E4E0                   ; item 7 (RESET CODEX)
     jsr $E5E6
@@ -476,15 +503,17 @@ OptInput:                       ; M/X unknown on entry; replaces SEP #$30 / LDA 
     sep #$30
     lda $13A1
     cmp #$07
-    bne .norm
-    lda.l !RstMode
+    beq +
+    jmp .norm
++   lda.l !RstMode
     beq .idle
     cmp #$02
     beq .done
     lda $1244                   ; armed: wait until START is released (the cursor cannot move meanwhile)
     and #$10
-    bne .out
-    jsl RstDo                   ; v115: the chosen reset
+    beq +
+    jmp .out
++   jsl RstDo                   ; v115: the chosen reset
     lda #$02
     sta.l !RstMode
     bra .redraw
@@ -495,26 +524,43 @@ OptInput:                       ; M/X unknown on entry; replaces SEP #$30 / LDA 
     lda #$00
     sta.l !RstMode
     sta.l !RstSel               ; v115: back to CHOOSE
+    sta.l !RstStep              ; v130
+    sta.l !RstDif
     lda #$08 : sta $13A2
     lda $1246 : and #$03        ; LEFT / RIGHT: go on from CHOOSE at once
     bne .norm
     bra .out
 .idle:
-    lda $1246                   ; START newly pressed with A B X Y held: armed
+    lda $1246                   ; START newly pressed
     and #$10
     beq .norm
     lda.l !RstSel               ; v115: only with something chosen
     beq .norm
-    lda $1243
+    lda.l !RstStep              ; v130: step 1: START goes on to step 2 (which difficulty); no ABXY needed
+    bne .st2
+    lda #$01
+    sta.l !RstStep
+    lda #$00
+    sta.l !RstDif               ; step 2 starts on BACK
+    bra .redraw
+.st2:
+    lda.l !RstDif
+    bne .arm
+    lda #$00                    ; BACK: START returns to step 1
+    sta.l !RstStep
+    bra .redraw
+.arm:
+    lda $1243                   ; step 2 with a difficulty: A B X Y held + START arms the reset
     and #$C0
     cmp #$C0
-    bne .out
+    bne .outj
     lda $1244
     and #$C0
     cmp #$C0
-    bne .out
+    bne .outj
     lda #$01
     sta.l !RstMode
+.outj:
     bra .out
 .redraw:
     lda #$08                    ; "previous item" = EXIT forces the row to be redrawn
@@ -741,47 +787,67 @@ org $07E500
 RstLblN: dw $003A, $5EE9, $3091, $5EEA, $30C3, $5EEB, $30B6, $5EEC, $30C4, $5EED, $30B6, $5EEE, $30C5, $5EEF, $3091, $5EF0, $30B4, $5EF1, $30C0, $5EF2, $30B5, $5EF3, $30B6, $5EF4, $30C9, $5EF5, $3091, $5EF6, $3091
 RstLblH: dw $003A, $5EE9, $2091, $5EEA, $20C3, $5EEB, $20B6, $5EEC, $20C4, $5EED, $20B6, $5EEE, $20C5, $5EEF, $2091, $5EF0, $20B4, $5EF1, $20C0, $5EF2, $20B5, $5EF3, $20B6, $5EF4, $20C9, $5EF5, $2091, $5EF6, $2091
 
-org $86E800
+; v130: the reset menu moved from $86E800 to $86DB00 (it grew: two steps).
+org $86DB00
 RstDraw:                        ; $13A9 = highlighted.  Ends M = X = 8 (as OptRstDraw did)
     sep #$30
     lda.l !RstMode : cmp #$03 : bcc +
     lda #$00 : sta.l !RstMode   ; (random RAM at power-on: the screen set-up draws this item early)
 +   lda.l !RstSel : cmp #$04 : bcc +
     lda #$00 : sta.l !RstSel
++   lda.l !RstStep : cmp #$02 : bcc +
+    lda #$00 : sta.l !RstStep
++   lda.l !RstDif : cmp #$05 : bcc +
+    lda #$00 : sta.l !RstDif
 +   ldx #$30
     lda $13A9 : beq +
     ldx #$20
 +   stx $03F0                   ; attribute: highlighted or not
-    lda.l !RstSel
-    ldx $13A9 : beq +           ; the hint only on the highlighted row, with a choice made, not after DONE
-    cmp #$00 : beq +
-    ldx #$01
-    lda.l !RstMode : cmp #$02 : bne ++
-+   ldx #$00
-++  stx $03F2
+    ; the value text (20 tiles) goes to $03C0
     lda.l !RstMode : cmp #$02 : bne +
-    lda #$04 : bra ++
-+   lda.l !RstSel
-++  sta $4202
-    lda #20 : sta $4203
+    lda #$04 : jsr RstCopy      ; DONE
+    bra .hint
++   lda.l !RstStep : bne .s2
+    lda.l !RstSel : jsr RstCopy ; CHOOSE / HALL OF HEROES / THIEF'S LOG / BOTH
+    bra .hint
+.s2:
+    lda.l !RstDif : bne +
+    lda #$09 : jsr RstCopy      ; BACK
+    bra .hint
++   jsr RstCompose              ; "HALL: NORMAL" etc.
+.hint:                          ; hint row: text index 5 PRESS A B X Y START, 6 blank, 7 START FOR NEXT STEP, 8 START TO GO BACK
+    ldx #$06
+    lda $13A9 : beq .hs         ; the hint only on the highlighted row
+    lda.l !RstMode : cmp #$02 : beq .hs
+    lda.l !RstStep : bne .h2
+    lda.l !RstSel : beq .hs
+    ldx #$07 : bra .hs
+.h2:
+    ldx #$08
+    lda.l !RstDif : beq .hs
+    ldx #$05
+.hs:
+    stx $03F2                   ; hint text index
     rep #$10
     lda #$A2 : sta $0300        ; list length: 2 + 40 cells x 4
     stz $0301
-    nop : nop : nop : nop
-    ldx $4216                   ; the value text
+    ldx #$0000
     ldy #$0000
 .v: rep #$20
     tya : lsr a : lsr a : clc : adc #$5F06 : sta $0302,y
     sep #$20
-    lda.l RstTxt,x : sta $0304,y
+    lda $03C0,x : sta $0304,y
     lda $03F0 : sta $0305,y
     inx
     iny : iny : iny : iny
     cpy #$0050 : bne .v
-    ldx.w #100                  ; the hint
-    lda $03F2 : bne +
-    ldx.w #120                  ; blank
-+   ldy #$0000
+    sep #$10
+    lda $03F2 : sta $4202       ; hint offset = index * 20
+    lda #20 : sta $4203
+    nop : nop : nop : nop
+    rep #$10
+    ldx $4216
+    ldy #$0000
 .h: rep #$20
     tya : lsr a : lsr a : clc : adc #$5F26 : sta $0352,y
     sep #$20
@@ -799,39 +865,112 @@ RstDraw:                        ; $13A9 = highlighted.  Ends M = X = 8 (as OptRs
     sep #$30
     rtl
 
+RstCopy:                        ; M = X = 8.  A = text index: RstTxt[index*20 ..] -> $03C0 (20 tiles)
+    sta $4202
+    lda #20 : sta $4203
+    nop : nop : nop : nop
+    rep #$10
+    ldx $4216
+    ldy #$0000
+-   lda.l RstTxt,x : sta $03C0,y
+    inx : iny : cpy #$0014 : bne -
+    sep #$10
+    rts
+RstCompose:                     ; step 2 with a difficulty: 4 blanks, what (5 tiles), blank, which (6 tiles), 4 blanks -> $03C0
+    ldx #$13
+    lda #$91
+-   sta $03C0,x
+    dex : bpl -
+    lda.l !RstSel : dec a : sta $4202
+    lda #$05 : sta $4203
+    nop : nop : nop : nop
+    lda $4216 : tax
+    ldy #$00
+-   lda.l RstW1,x : sta $03C4,y
+    inx : iny : cpy #$05 : bne -
+    lda.l !RstDif : dec a : sta $4202
+    lda #$06 : sta $4203
+    nop : nop : nop : nop
+    lda $4216 : tax
+    ldy #$00
+-   lda.l RstW2,x : sta $03CA,y
+    inx : iny : cpy #$06 : bne -
+    rts
+
 RstLeft:                        ; M = X = 8, from OptLeftL
     lda.l !RstMode : cmp #$01 : beq .r      ; armed: the cursor and the choice are locked
     lda #$00 : sta.l !RstMode
+    lda.l !RstStep : bne .s2
     lda.l !RstSel : dec a : and #$03 : sta.l !RstSel
+    bra .rd
+.s2:
+    lda.l !RstDif : dec a : bpl +
+    lda #$04
++   sta.l !RstDif
+.rd:
     lda #$08 : sta $13A2        ; redraw the row
 .r: jml $00E22B
 RstRight:
     lda.l !RstMode : cmp #$01 : beq .r
     lda #$00 : sta.l !RstMode
+    lda.l !RstStep : bne .s2
     lda.l !RstSel : inc a : and #$03 : sta.l !RstSel
+    bra .rd
+.s2:
+    lda.l !RstDif : inc a : cmp #$05 : bcc +
+    lda #$00
++   sta.l !RstDif
+.rd:
     lda #$08 : sta $13A2
 .r: jml $00E22B
 
-RstDo:                          ; M = 8: 1 Hall of Heroes, 2 Thief's Log, 3 both
+RstDo:                          ; M = 8: !RstSel 1 Hall of Heroes, 2 Thief's Log, 3 both; !RstDif 1 Easy, 2 Normal, 3 Hard, 4 all three
+    sep #$30
     lda.l !RstSel : and #$01 : beq +
-    jsl $89F2C0                 ; ResetScoresL (slot.asm): the table back to the defaults
+    lda.l !RstDif : dec a
+    jsl $89F2C0                 ; ResetTableL (slot.asm): those tables back to the defaults
 +   sep #$30
     lda.l !RstSel : and #$02 : beq +
-    lda #$7A : sta.l $700500    ; the Thief's Log: a valid empty record (thieflog.asm layout)
-    lda #$00
-    ldx #$06
--   sta.l $700501,x
-    dex : bpl -
-    lda #$A5 : sta.l $700508    ; check = (sum of nothing) xor $A5
-    lda #$FF : sta.l $700509    ; no warp pending
+    lda.l !RstDif : dec a
+    jsr RstLogs
 +   sep #$30
     rtl
-RstTxt:   ; v115: value row texts (20 tiles each): CHOOSE, HALL OF HEROES, THIEF'S LOG, EVERYTHING, DONE, the hint, blank
+RstLogs:                        ; A = 0 Easy, 1 Normal, 2 Hard, 3 all: those Thief's Logs emptied (thieflog.asm layout: Normal $0500, Easy $0510, Hard $0520)
+    cmp #$03 : beq .all
+    jmp RstLogOne
+.all:
+    lda #$00 : jsr RstLogOne
+    lda #$01 : jsr RstLogOne
+    lda #$02
+RstLogOne:                      ; A = difficulty 0-2
+    tax
+    lda.l RstLogOff,x : tax
+    lda #$00
+    ldy #$07
+-   sta.l $700501,x
+    inx : dey : bne -           ; X = record + 7
+    lda #$A5 : sta.l $700501,x  ; +8: check = (sum of nothing) xor $A5
+    lda #$FF : sta.l $700502,x  ; +9: no warp pending
+    lda #$7A : sta.l $7004F9,x  ; +0: a valid empty record
+    rts
+RstLogOff: db $10,$00,$20
+RstW1:  db $B9,$B2,$BD,$BD,$AB      ; "HALL:"
+        db $BD,$C0,$B8,$AB,$91      ; "LOG: "
+        db $B3,$C0,$C5,$B9,$AB      ; "BOTH:"
+RstW2:  db $B6,$B2,$C4,$CA,$91,$91  ; "EASY  "
+        db $BF,$C0,$C3,$BE,$B2,$BD  ; "NORMAL"
+        db $B9,$B2,$C3,$B5,$91,$91  ; "HARD  "
+        db $B2,$BD,$BD,$91,$91,$91  ; "ALL   "
+RstTxt:   ; value row texts (20 tiles each): 0 CHOOSE, 1 HALL OF HEROES, 2 THIEF'S LOG, 3 BOTH, 4 DONE, then the hints: 5 PRESS A B X Y START, 6 blank, 7 START FOR NEXT STEP, 8 START TO GO BACK, and 9 BACK
     db $91,$91,$91,$91,$91,$91,$91,$B4,$B9,$C0,$C0,$C4,$B6,$91,$91,$91,$91,$91,$91,$91   ; "       CHOOSE       "
     db $91,$91,$91,$B9,$B2,$BD,$BD,$91,$C0,$B7,$91,$B9,$B6,$C3,$C0,$B6,$C4,$91,$91,$91   ; "   HALL OF HEROES   "
     db $91,$91,$91,$91,$C5,$B9,$BA,$B6,$B7,$98,$C4,$91,$BD,$C0,$B8,$91,$91,$91,$91,$91   ; "    THIEF'S LOG     "
-    db $91,$91,$91,$91,$91,$B6,$C7,$B6,$C3,$CA,$C5,$B9,$BA,$BF,$B8,$91,$91,$91,$91,$91   ; "     EVERYTHING     "
+    db $91,$91,$91,$91,$91,$91,$91,$91,$B3,$C0,$C5,$B9,$91,$91,$91,$91,$91,$91,$91,$91   ; "        BOTH        "
     db $91,$91,$91,$91,$91,$91,$91,$91,$B5,$C0,$BF,$B6,$91,$91,$91,$91,$91,$91,$91,$91   ; "        DONE        "
     db $C1,$C3,$B6,$C4,$C4,$91,$B2,$91,$B3,$91,$C9,$91,$CA,$91,$C4,$C5,$B2,$C3,$C5,$91   ; "PRESS A B X Y START "
     db $91,$91,$91,$91,$91,$91,$91,$91,$91,$91,$91,$91,$91,$91,$91,$91,$91,$91,$91,$91   ; "                    "
-assert pc() <= $86EA00
+    db $C4,$C5,$B2,$C3,$C5,$91,$B7,$C0,$C3,$91,$BF,$B6,$C9,$C5,$91,$C4,$C5,$B6,$C1,$91   ; "START FOR NEXT STEP "
+    db $C4,$C5,$B2,$C3,$C5,$91,$C5,$C0,$91,$B8,$C0,$91,$B3,$B2,$B4,$BC,$91,$91,$91,$91   ; "START TO GO BACK    "
+    db $91,$91,$91,$91,$91,$91,$91,$91,$B3,$B2,$B4,$BC,$91,$91,$91,$91,$91,$91,$91,$91   ; "        BACK        "
+assert pc() <= $86E000
+

@@ -4,8 +4,9 @@ r=open(S+'rom/ms_fast.sfc','rb').read()
 def ents(a,n):
     o=0x38000+(a-0x8000); return [[r[o+i]|r[o+i+1]<<8, r[o+i+2], r[o+i+3]] for i in range(0,n,4)]
 L=ents(0xBA07,0x12C)+ents(0xBB2F,0x270)
-NEW={10:"HEALS",11:"YOUR ALLY.",13:"FINDS TREASURE",14:"CHESTS.",19:"MAGIC BAR FILLS",20:"TWICE AS FAST.",
-     22:"BRIBES THE",23:"LIZARDMAN.",25:"ENEMIES DROP",26:"MORE TREASURE."}
+NEW={4:"REDUCES DAMAGE",5:"AND REVIVES YOU",6:"ONCE A FLOOR.",7:"",8:"BOOSTS MELEE.",
+     10:"HEALS",11:"YOUR ALLY.",13:"FINDS HIDDEN",14:"CHESTS AND DOORS.",19:"MAGIC BAR FILLS",20:"TWICE AS FAST.",
+     22:"BRIBES THE",23:"LIZARDMAN.",25:"ENEMIES DROP",26:"MORE GOLD."}
 COL=15
 def tile(ch):
     if ch.isalnum(): return ord(ch)+0x71

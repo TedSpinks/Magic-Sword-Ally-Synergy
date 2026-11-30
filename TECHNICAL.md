@@ -7,7 +7,7 @@ Details that don't belong in the README: building, how the patch is put together
 
 | Patch | IPS size | Patched ROM size | Patched ROM CRC32 |
 |---|---|---|---|
-| `MagicSword_AllySynergy.ips` | 64,092 B | 1 MB | `90D255DB` |
+| `MagicSword_AllySynergy.ips` | 65,710 B | 1 MB | `AA47C030` |
 
 ## Building
 `python3 build.py "/path/to/Magic Sword (USA).sfc" [outdir]` (output goes to `out/` by default, which is not committed):
@@ -23,7 +23,7 @@ The `.bin` and `.inc` files in `src/` are generated data (icon tiles, map strip 
 ## Source files
 | File | What it does |
 |---|---|
-| `hack_opt.asm` | Big Man absorbs every other hit; Amazon's Second Wind; Thief door icons, trapped-chest blink, hidden-door star; sprite-pool reserve |
+| `hack_opt.asm` | Big Man absorbs every other hit; the King's Crown revives you once a floor; Thief door icons, trapped-chest blink, hidden-door star; sprite-pool reserve |
 | `recruit.asm` | Amazon's Shared Valor (level carry-over) |
 | `bigregen.asm` | Big Man's own regeneration curve |
 | `priest.asm` | Cleric: food bonus, life trickle, his own regeneration curve |
@@ -40,9 +40,10 @@ The `.bin` and `.inc` files in `src/` are generated data (icon tiles, map strip 
 | `items.asm` | Magic items page text |
 
 ## Memory use
-- **SRAM (2 KB, `$70:0000`):** options at `$0010`; saved runs at `$0100`, `$0200`, `$0300` (marker, name, checksum, the run state `$0403-$0491`); Hall of Heroes at `$0400`; Thief's Log at `$0500` (marker, 56 floor bits, check, pending warp).
+- **SRAM (2 KB, `$70:0000`):** options at `$0010`; saved runs at `$0100`, `$0200`, `$0300` (marker, name, checksum, the run state `$0403-$0491`); Hall of Heroes at `$0400` (Normal), `$0600` (Easy), `$0700` (Hard), 176 bytes each (marker `$5C`, 16-bit check of `+$10..+$AF`, 10 entries of 16 bytes); Thief's Log at `$0500` (Normal), `$0510` (Easy), `$0520` (Hard) (marker, 56 floor bits, check, pending warp). A table or log with a bad marker or check is replaced by the defaults / an empty record, so saves from before 1.1.0 keep their Normal table and log and the new ones start fresh. The level that picks the table or log is the game level `$0409` (a run's own level while it is played; at run end, the level stored in the run's slot).
 - **WRAM the game never touches:** `$7E:2600-$6FFF` and `$7E:0300-$03FF` (checked on every floor). The pause view's backups use `$7E:2600-$5A57`; the live floor list copy uses `$7E:5FF0-$6FEF`; the attract-demo flag is `$7E:6FF0` and the last scene (which tells the title that a run just ended) `$7E:6FF8`.
 - **`$7F:E000-$FFFF`**: a floor load writes over it (`$7F:E700-$E7FF` included); the game doesn't read or write `$7F:E700-$E7FF` during play after that (checked by filling it with junk every frame on several floors). The CODEX, Resume screen, Hall of Heroes and the pause view use `$7F:E000+` only while they run (the pause view backs it up first), and the Thief's door icons keep working values in `$7F:E7C0-$E7E6` that only matter within a floor. Anything that must survive play lives in SRAM or in the untouched area above.
+- **Hall of Heroes working copy `$7F:F000-$F0AF`** (the table being shown or edited; only used while the Hall scene runs, never during play) and **`$7E:6FF4`** (which difficulty the in-game TOP score was last synced for; `$7E:2600-$6FFF` is never touched by the game).
 - **Scratch bytes `$0771-$0787`** (perks, pop-ups, random numbers): checked unused by the game.
 
 ## Design choices
@@ -78,6 +79,7 @@ The test scripts need save states and the patched core, which are not in the rep
 | `docs/` | Research notes and the development history |
 
 ## Version history
+- **1.1.0:** the King's Crown's Revive replaces the Amazon's Second Wind; Ninja evade and critical curve 5% to 20%; text updates. See `CHANGELOG.md`.
 - **1.0.2:** fixes a freeze when START is pressed during the attract demo. See `CHANGELOG.md`.
 - **1.0.1:** fixes a possible freeze on RESUME after power-on. See `CHANGELOG.md`.
 - **1.0.0:** first public release.

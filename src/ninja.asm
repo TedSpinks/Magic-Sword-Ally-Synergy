@@ -1,6 +1,6 @@
 lorom
 ; Ninja "Critical strike": while the Ninja is the active ally, a player hit on an enemy
-; has a (13 + 5*level)/256 chance (5%..19%) of doing double damage.
+; has the NinjaChance curve (5%..20%) of doing double damage.
 ; v31: only the player's own weapon (enemy-damage result 3, damage from $069F) can crit.
 ; Ally projectiles (the Ninja's stars, Amazon bolts, Cleric bullets...) use the $1678 hit-box path and never crit.
 org $038052
@@ -35,10 +35,7 @@ CritRoll:                   ; M=16 on entry; preserves flags/regs we care about
     inc a
     clc : adc $0601
     sta $077D
-    lda $0412 : sta $0774
-    asl : asl
-    clc : adc $0774
-    clc : adc #$0D
+    jsr NinjaChance         ; v1.1.0: same 5%..20% curve as the evade
     cmp $077D
     bcc .out
     beq .out
@@ -388,7 +385,7 @@ incsrc "popgfx.inc"
 ; game has decided a hit lands ($12BB = damage, non-zero).  An evade returns through the routine's own
 ; "no hit" exit, so nothing of the hit sequence runs.  After an evade the player is untouchable for
 ; !EvadeCool frames (silently, no blink) so the same contact doesn't re-roll every frame.
-; Chance (of 256) = 13 + 7*level (level 0..7) => ~5% .. ~24%
+; Chance (of 256): see NinjaChance (v1.1.0: 5% .. 20%, same as the critical strike)
 !EvadeCool = 40
 !Cool = $077B
 org $019B5B
@@ -419,10 +416,7 @@ NinjaDodge:
     inc a
     clc : adc $0601
     sta $077D               ; cheap LCG, mixed with frame counter
-    lda $0412
-    asl : asl : asl
-    sec : sbc $0412
-    clc : adc #$0D
+    jsr NinjaChance         ; v1.1.0: 5%..20% by level
     cmp $077D
     bcc .hit                ; random >= threshold: hit lands
     beq .hit
@@ -434,3 +428,18 @@ NinjaDodge:
 .hit:
     lda $040B
     jml $819BA1             ; BEQ $9BAB ... (original flow)
+
+; v1.1.0: Ninja evade and critical chance, shared curve (of 256) by level 0..7:
+; 13, 18, 23, 28, 36, 41, 46, 51 = 5%, 7%, 9%, 11%, 14%, 16%, 18%, 20%.   M=8; A = threshold on return.
+NinjaChance:
+    lda $0412
+    asl : asl
+    clc : adc $0412
+    clc : adc #$0D          ; 13 + 5*level
+    pha
+    lda $0412
+    cmp #$04                ; C = level >= 4
+    pla                     ; (PLA leaves C alone)
+    bcc .r
+    clc : adc #$03          ; +3 from level 5 on, so L8 = 51 (20%)
+.r: rts

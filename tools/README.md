@@ -10,8 +10,6 @@
 | `mkicons.py`, `boxgfx.py` | Door icons and the Resume screen box graphics |
 | `mkstar.py`, `mkstarbg.py` | The hidden-door star and the Hall of Heroes star field |
 
-The generators were run from a working folder (`MS_WORK`, see `tests/README.md`) and some read graphics captured from
-the running game, so check the paths at the top of each script before running it. Their output is committed in `src/`,
-so building the patch doesn't need them.
+The generators were run from a working folder (`MS_WORK`, see `tests/README.md`) and some read graphics captured from the running game, so check the paths at the top of each script before running it. Their output is committed in `src/`, so building the patch doesn't need them.
 
 asar is not included: get it from https://github.com/RPGHacker/asar (1.91 was used) and put it here or on `PATH`.

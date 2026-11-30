@@ -16,6 +16,8 @@ for f in glob.glob(tmp+'/s/*.asm'):
     out=[]
     for ln in open(f).read().split('\n'):
         if re.match(r'^\s*org\s+[^;\s]+',ln): out+=['print "END ",hex(pc())',ln,'print "BEGIN %s ",hex(pc())'%os.path.basename(f)]
+        elif re.match(r'^\s*pushpc',ln): out+=['print "END ",hex(pc())',ln]
+        elif re.match(r'^\s*pullpc',ln): out+=['print "END ",hex(pc())',ln,'print "BEGIN %s ",hex(pc())'%os.path.basename(f)]   # v130: pushpc/pullpc blocks
         else: out.append(ln)
     out.append('print "END ",hex(pc())'); open(f,'w').write('\n'.join(out))
 blocks=[]

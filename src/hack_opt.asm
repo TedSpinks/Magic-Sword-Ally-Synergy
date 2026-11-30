@@ -232,8 +232,11 @@ AbsorbHook:
     sec
     lda $0431
     sbc $12BB
+    bpl .store
+    jsl CrownReviveL        ; negative: the Crown may bring you back (returns the life to store, N=0 when revived)
+.store:
     sta $0431
-    jml SecondWind
+    jml $819CB2             ; the game's BPL follows: N must be 0 to survive
 
 ; Ninja Evasion: random dodge. Chance (of 256) = 13 + 7*level (level 0..7) => ~5% .. ~24%
 BigInit:                    ; A = new ally id ($06) must reach $01:8432 intact (it compares A with $0424)
@@ -266,55 +269,36 @@ BigPend:
     jsr $8125
     rts
 
-; --- Amazon perk: Second Wind.  Once per floor, a hit that would kill you leaves you with (level+3)/16 of max life. ---
-; Entered with M=16 and N = sign of the new life.  Uses $0772 (floor+1 when already used) and $0774-$0778 as scratch.
+; --- King's Crown perk: Revive (v1.1.0).  Once a floor, a hit that would kill you leaves you with 4 life blocks (64 points, or max life if lower).
+; Entered with M=16 and A = the new (negative) life.  Returns M=16, A = the life to store, N=0 if revived.
+; $0772 = floor+1 once used.  The caller stores A at $0431 and falls into the game's BPL at $01:9CB2. ---
 org $89A929
-SecondWind:
-    bpl .ok
-    php
+CrownReviveL:
+    jsr CrownRevive
+    rtl
+CrownRevive:
+    pha                     ; the negative life
     sep #$20
-    lda $0424
-    cmp #$03
-    bne .die                ; only with the Amazon
-    lda $042E
-    bne .die                ; not while she is dying
-    lda $0403
-    inc a
+    lda $040E
+    cmp #$50
+    bne .die                ; only while the Crown is the active item
+    lda $0403 : inc a
     cmp $0772
     beq .die                ; already used on this floor
     sta $0772
-    lda #$03 : jsl $82F600   ; REVIVED!
+    lda #$03 : jsl $82F600  ; REVIVED!
     rep #$20
+    pla                     ; discard the negative life
     lda $042B               ; max life
-    lsr #4
-    sta $0775
-    stz $0777
-    sep #$20
-    lda $0412               ; level (0-based)
-    clc
-    adc #$03
-    sta $0774
-.loop:
-    rep #$20
-    lda $0777
-    clc
-    adc $0775
-    sta $0777
-    sep #$20
-    dec $0774
-    bne .loop
-    rep #$20
-    lda $0777
-    sta $0431
-    plp
-    lda $0431               ; positive: N=0
-    jml $819CB2
+    cmp #$0040
+    bcc .set
+    lda #$0040              ; 4 life blocks (16 points each)
+.set:
+    rts                     ; N=0
 .die:
-    plp
-    lda $0431               ; negative: N=1
-    jml $819CB2
-.ok:
-    jml $819CB2
+    rep #$20
+    pla                     ; N=1 again
+    rts
 
 ; Thief trapped-chest reveal follows the THIEF VISION option too (v57).
 ; Orig at $02:DC0D (Thief active, chest is trapped): LDA $0601 / AND #$0C / BNE $DC1D (show the skull chest).
@@ -617,6 +601,9 @@ StarHook:                       ; M=8, X/Y=16, DB=$7E, DP=$0A83, Y = object
     beq +
     jmp .rel
 +:
+    lda $040E
+    cmp #$04                    ; v134: the Crystal Ball (active item) shows it too, like the hidden chests
+    beq .show
     lda $0424
     cmp #$15                    ; Thief?
     beq +
@@ -626,6 +613,7 @@ StarHook:                       ; M=8, X/Y=16, DB=$7E, DP=$0A83, Y = object
     beq +
     jmp .rel
 +:
+.show:
     rep #$20
     ldy #$A0
     lda [$00],y
@@ -733,3 +721,11 @@ org $1E83A7
     db $15                      ; floor 1: Thief
 org $1E85A1
     db $18                      ; floor 2: Cleric
+
+; v133: the key counters ($040F-$0411) have a hidden floor of 1 in the original game: a door refuses to open when the counter
+; reads 1 ($02:C25A) and the key-spend code never lowers it below 1 ($02:DEFF).  So the HUD number was one too high (a new game starts
+; at 2 = one usable key).  The HUD key digit ($00:A3F9: tile = $AB + counter, with the counter-1 case ($AC) drawn in a different
+; palette) now shows counter-1: tile = $AA + counter, and the special palette (kept: it now marks the "0" = no usable key) is chosen
+; when the tile is $AB.  Raw values are unchanged, so doors, saves and the draw cache work as before.
+org $00A401 : db $AA          ; ADC #$AB -> ADC #$AA
+org $00A404 : db $AB          ; CMP #$AC -> CMP #$AB

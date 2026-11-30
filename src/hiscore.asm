@@ -19,6 +19,7 @@ HiScene:                      ; from Dispatch / the title menu: M=8 X=16
     lda #$FF : sta.l !HiRow
     lda #$00 : sta.l !HiEd : sta.l !HiDone : sta.l !HiTw
     rep #$20 : lda #$0000 : sta.l !HiT : sep #$20
+    jsr HtSel                 ; v130: which difficulty's table (the run's, or the current game level)
     jsr HtLoad                ; valid table (defaults if missing/corrupt)
     lda.l !HiMode : cmp #$02 : bne +
     jsr RunEnd                ; record, insert, delete the save
@@ -26,6 +27,7 @@ HiScene:                      ; from Dispatch / the title menu: M=8 X=16
     %call($C515)
     %call($C649)
     %call($E3CB)              ; font
+    jsr UnderGlyph            ; v131: "_" tile
     sep #$20
     rep #$10
     jsr TextPal
@@ -141,6 +143,7 @@ HiInput:                      ; M=8 X=16
     jmp HiName
 +   lda.l !HiMode
     bne .notview
+    jsr HiFootTick            ; v130: CODEX: every 4 s the footer switches between the L/R hints and the difficulty
     ; CODEX page 0: L / R turn the page (v96), START leaves
     rep #$20
     lda.l !HiPad
@@ -259,6 +262,7 @@ RunEnd:                       ; M=8 X=16: !Slot = the run's slot
     phx
     ldy #$0000
 -   lda.l $700001,x
+    cmp #$2D : beq .ok                ; v131: dash
     cmp #$20 : bcc .bad
     cmp #$5B : bcc .ok
 .bad: lda #$20
@@ -336,7 +340,59 @@ RunEnd:                       ; M=8 X=16: !Slot = the run's slot
     rts
 
 ; ---------------- table in SRAM ----------------
-HtLoad:                       ; make sure the SRAM table is valid
+; v130: three tables (Easy $0600, Normal $0400, Hard $0700), each with its own marker/checksum.  The one being shown or edited is
+; copied to a working copy in WRAM ($7F:F000, !HT/!HTE: all the drawing and insertion code works on it) and HtWrite copies it back.
+HtSel:                        ; M=8 X=16: !HtD = difficulty of the table to show.  A run's end: the run's own level (slot +$16 = $0409
+    lda.l !HiMode : cmp #$02 : bne .live     ; when it was saved); otherwise the game level now ($0409), as a new game would start.
+    rep #$20
+    lda !Slot : and #$0003 : xba : tax
+    sep #$20
+    lda.l $700016,x
+    bra .cl
+.live:
+    lda $0409
+.cl:
+    cmp #$03 : bcc +
+    lda #$01
++   sta.l !HtD
+    rts
+HtBase:                       ; X = SRAM offset of table !HtD
+    lda.l !HtD
+HtBaseA:                      ; A = difficulty 0-2 -> X = offset of its table: Easy $0200, Normal $0000, Hard $0300 (A kept).  M=8 X=16
+    cmp #$00 : beq .e
+    cmp #$02 : beq .h
+    ldx #$0000
+    rts
+.e: ldx #$0200
+    rts
+.h: ldx #$0300
+    rts
+HtCopyIn:                     ; SRAM table -> working copy.  M=8 X=16
+    jsr HtBase
+    php
+    rep #$30
+    txa : clc : adc.w #$0400 : tax
+    ldy.w #$F000
+    lda.w #$00AF
+    phb
+    mvn $7F,$70               ; (asar: destination bank first)
+    plb
+    plp
+    rts
+HtCopyOut:                    ; working copy -> SRAM table.  M=8 X=16
+    jsr HtBase
+    php
+    rep #$30
+    txa : clc : adc.w #$0400 : tay
+    ldx.w #$F000
+    lda.w #$00AF
+    phb
+    mvn $70,$7F               ; (destination bank first)
+    plb
+    plp
+    rts
+HtLoad:                       ; make sure the table is valid (defaults if missing/corrupt) and in the working copy
+    jsr HtCopyIn
     lda.l !HT : cmp #$5C : bne .def
     jsr HtSum
     rep #$20
@@ -365,12 +421,36 @@ HtWrite:                      ; marker + checksum
     sta.l !HT+2
     sep #$20
     lda #$5C : sta.l !HT
+    jsr HtCopyOut
     rts
 HtDefault:
     rep #$10
     ldx #$0000
 -   lda.l HtDefData,x : sta.l !HTE,x
     inx : cpx #$00A0 : bne -
+    rts
+RstOne:                       ; v130: A = difficulty 0-2: its SRAM table = the defaults, written straight to SRAM (no WRAM).  M=8 X=16
+    jsr HtBaseA
+    phx
+    php
+    rep #$30
+    txa : clc : adc.w #$0410 : tay
+    ldx.w #HtDefData
+    lda.w #$009F
+    phb
+    mvn $70,$89               ; destination bank first
+    plb
+    plp
+    ldx #$0000 : ldy #$0000
+    lda #$00
+-   clc : adc.l HtDefData,x
+    bcc +
+    iny
++   inx : cpx #$00A0 : bne -
+    plx                       ; the table's offset
+    sta.l !HS+2,x             ; checksum, low
+    tya : sta.l !HS+3,x       ; high
+    lda #$5C : sta.l !HS,x
     rts
 HiFont:                       ; screen off. Tiles $A1-$CC (digits, letters): rows 4-7, body pixels (colour 2) -> colour 3
     php
@@ -437,18 +517,7 @@ HiDraw:
 -   pha
     jsr HiLine
     pla : inc a : cmp #$0A : bne -
-    ; footer
-    rep #$30
-    lda.l !HiEd : and #$00FF : beq +
-    lda.w #!ColF : sta $0776
-    ldx.w #TxtNameHelp : ldy.w #26*32+3 : jsr PutStr
-    bra .f
-+   lda.l !HiMode : and #$00FF : bne .f
-    lda.w #!ColF : sta $0776
-    ldx.w #TxtMore : ldy.w #25*32+8 : jsr PutStr
-    lda.w #!ColF : sta $0776
-    ldx.w #TxtExit : ldy.w #26*32+9 : jsr PutStr
-.f: sep #$20
+    jsr HiFoot
     rts
 
 HiLine:                       ; A = entry 0-9 -> row 5+2i
@@ -562,7 +631,7 @@ HiLine:                       ; A = entry 0-9 -> row 5+2i
     jsr SetL
 +   lda.l !Name,x
     cmp #$20 : bne +
-    lda #$2D
+    lda #$60                  ; v131: blanks show as "_"
 +   jsr PutChr
     inx : cpx #$0006 : bne -
     plx
@@ -810,3 +879,114 @@ HiStars:
     db 53,91,$42
     db 77,159,$44
     db $FF
+
+; v130: the footer routines live in their own block (the $89:C400 block has no room left before $89:F000)
+pushpc
+org $89ACA0
+HiFoot:                       ; v130: footer rows 25-26.  Name entry: the difficulty (row 25) + the key help (row 26).  CODEX: the L/R hints and the
+    rep #$30                  ; difficulty take turns (4 s each).  Attract loop / run end: the difficulty on row 26.
+    lda.w #!ColF : sta $0776  ; (PutStr returns with M=8, so every step below starts with REP #$30)
+    ldx.w #TxtBlank : ldy.w #25*32 : jsr PutStr
+    rep #$30
+    ldx.w #TxtBlank : ldy.w #26*32 : jsr PutStr
+    rep #$30
+    lda.l !HiEd : and #$00FF : beq .noed
+    ldx.w #TxtNameHelp : ldy.w #26*32+3 : jsr PutStr
+    rep #$30
+    ldy.w #25*32+11 : jsr HiLbl
+    bra .d
+.noed:
+    lda.l !HiMode : and #$00FF : bne .lbl
+    jsr HiPhase
+    bcs .lbl
+    ldx.w #TxtMore : ldy.w #25*32+8 : jsr PutStr
+    rep #$30
+    ldx.w #TxtExit : ldy.w #26*32+9 : jsr PutStr
+    bra .d
+.lbl:
+    ldy.w #26*32+11 : jsr HiLbl
+.d: sep #$20
+    rts
+HiLbl:                        ; Y = first cell of the label row: " - EASY - " etc., centred
+    rep #$30
+    phy
+    lda.l !HtD : and #$00FF : asl a : tax
+    lda.l HtLbl,x : tax
+    ply
+    jsr PutStr
+    rts
+HiPhase:                      ; C = 1 in the second half of each 8 s (frame counter !HiT: 4 s hints, 4 s difficulty)
+    rep #$20
+    lda.l !HiT
+-   cmp.w #480 : bcc +
+    sbc.w #480
+    bra -
++   cmp.w #240
+    rts
+HiFootTick:                   ; M=8 X=16: redraw the footer when a 4 s half starts
+    rep #$20
+    lda.l !HiT
+-   cmp.w #480 : bcc +
+    sbc.w #480
+    bra -
++   cmp.w #$0000 : beq .go
+    cmp.w #240 : bne .no
+.go:
+    jsr HiFoot
+.no:
+    sep #$20
+    rts
+HtLbl: dw TxtLblE, TxtLblN, TxtLblH
+TxtLblE:  db "   EASY   ",0
+TxtLblN:  db "  NORMAL  ",0
+TxtLblH:  db "   HARD   ",0
+TxtBlank: db "                                ",0
+
+assert pc() <= $89AE00
+pullpc
+
+; v131: moved here from slot.asm (that block is full)
+pushpc
+org $89F72C
+NextChar:                      ; v131: space -> A..Z -> dash -> space
+    cmp #$20 : bne +
+    lda #$41 : rts
++   cmp #$2D : bne +
+    lda #$20 : rts
++   cmp #$5A : bcc +
+    lda #$2D : rts
++   inc a : rts
+PrevChar:
+    cmp #$20 : bne +
+    lda #$2D : rts
++   cmp #$2D : bne +
+    lda #$5A : rts
++   cmp #$42 : bcs +
+    lda #$20 : rts
++   dec a : rts
+assert pc() <= $89F800
+pullpc
+
+; v131: "_" glyph for the name editors.  Name blanks were drawn as "-"; the dash is now a real character, so a blank shows as "_"
+; (character code $60 = tile $D1, a blank tile of the game's font).  The font loader writes tile k at VRAM word $0008+8k, so tile
+; $D1 (font tile $D0) is at word $0688.  Called right after the font load, screen off.
+pushpc
+org $89AFB3
+UnderGlyph:
+    php
+    sep #$20
+    rep #$10
+    lda #$80 : sta $2115
+    ldx #$0688 : stx $2116
+    ldx #$0000                  ; (DBR is not bank $89 here: long addressing)
+-   lda.l UgData,x : sta $2118
+    inx
+    lda.l UgData,x : sta $2119
+    inx
+    cpx #$0010 : bne -
+    plp
+    rts
+UgData:
+    db $00,$00, $00,$00, $00,$00, $00,$00, $00,$00, $00,$00, $00,$00, $00,$7C
+assert pc() <= $89B000
+pullpc

@@ -33,8 +33,11 @@ endif
 !CodexMus  = $7FE7A8          ; v83: CODEX MUSIC option: 0 = NONE, 1-26 = Music Test number 00-25 plus one (default 6 = song 05); saved at SRAM $70:0018/19
 !CodexCut  = $7FE7A4          ; v76: 1 = the next CODEX page starts without fades (page change or replay)
 !FastOn    = $7FE7A3          ; v75: 1 after A/B/X/Y was pressed on an ally page: the description types out fast          ; 0 Hall of Heroes, 1-8 allies (Big Man .. Thief), 9 magic items
-!HT     = $700400
-!HTE    = $700410
+!HS     = $700400             ; v130: the three Hall of Heroes tables live in SRAM: Normal $0400 (as before), Easy $0600, Hard $0700 (176 bytes each, layout below)
+!HT     = $7FF000             ; v130: the WORKING COPY of the table being shown/edited (WRAM; HtLoad copies it in, HtWrite copies it back)
+!HTE    = $7FF010
+!HtD    = $7FE7AC             ; v130: difficulty of the working table (0 Easy, 1 Normal, 2 Hard)
+!TopLv  = $7E6FF4             ; v130: difficulty the game's TOP score was last synced for (persistent: $7E:2600-$6FFF is never touched by the game)
 !Resume = $04A6
 !Call   = $04A7             ; 2 bytes: target of the CallLow trampoline (a bank-00 subroutine)
 !Shadow = $7FE000           ; BG3 tilemap shadow, 32x28 words, DMA'd to VRAM $5C00 every frame
@@ -229,22 +232,34 @@ Dispatch:                   ; M=8, X=16
     pha
     sep #$20
     rtl
-SyncTop:                    ; M=8, X=16. If the saved table's best score beats the game's TOP ($0449-$044F, least significant first), copy it
-    lda.l !HT : cmp #$5C : bne .x       ; table not initialised yet
-    lda $0450 : bne .x
-    ldx #$0000              ; table digit (most significant first, entry 0 +6)
-    ldy #$0006              ; TOP digit
--   lda.l !HTE+6,x
+SyncTop:                    ; M=8, X=16. v130: the TOP score follows the table of the run's difficulty ($0409).  If the difficulty changed since the
+    lda $0409               ; last sync (!TopLv), TOP = that table's best score; otherwise (as before) TOP is raised to the table's best if that is higher.
+    cmp #$03 : bcc +
+    lda #$01
++   pha                     ; difficulty
+    jsr HtBaseA             ; X = SRAM offset of its table
+    lda.l !HS,x : cmp #$5C : beq +
+    lda $01,s : jsr RstOne  ; table never used: write the defaults (best score 500000)
++   lda $0450 : bne .x
+    lda $01,s : cmp.l !TopLv : beq .cmp
+    sta.l !TopLv
+    bra .copy
+.cmp:
+    lda $01,s : jsr HtBaseA
+    ldy #$0006              ; TOP digit (least significant first, $0449-$044F)
+-   lda.l !HS+$16,x         ; table digit (most significant first, entry 0 +6)
     cmp $0449,y
     bcc .x                  ; table lower: keep the game's value
     bne .copy
     inx : dey : bpl -
-.x: rts
+.x: pla
+    rts
 .copy:
-    ldx #$0000
+    lda $01,s : jsr HtBaseA
     ldy #$0006
--   lda.l !HTE+6,x : sta $0449,y
+-   lda.l !HS+$16,x : sta $0449,y
     inx : dey : bpl -
+    pla
     rts
 TitleStart:
     lda #$04
@@ -264,6 +279,7 @@ SlotScene:
     %call($C515)
     %call($C649)
     %call($E3CB)            ; OPTION MODE font (small + big letters)
+    jsr UnderGlyph          ; v131: "_" tile
     sep #$20
     lda #$17 : sta $212C    ; main screen: BG1, BG2, BG3, sprites (portraits)
     stz $212D
@@ -545,19 +561,6 @@ NameIdx:                       ; X = name cursor
     lda.l !NPos : and #$00FF : tax
     sep #$20
     rts
-NextChar:                      ; space -> A..Z -> space
-    cmp #$20 : bne +
-    lda #$41 : rts
-+   cmp #$5A : bcc +
-    lda #$20 : rts
-+   inc a : rts
-PrevChar:
-    cmp #$20 : bne +
-    lda #$5A : rts
-+   cmp #$42 : bcs +
-    lda #$20 : rts
-+   dec a : rts
-
 NameStartDefault:              ; blank name (START on a blank name gives "HERO")
     rep #$10
     ldx #$0000
@@ -569,8 +572,10 @@ NameStartSaved:                ; the slot's stored name
     jsr SlotBase               ; X = SRAM offset of the slot
     ldy #$0000
 -   lda.l $700001,x
+    cmp #$2D : beq .okc               ; v131: dash
     cmp #$20 : bcc .bad
     cmp #$5B : bcs .bad
+.okc:
     phx : tyx : sta.l !Name,x : plx
     inx : iny : cpy #$0006 : bne -
     lda #$00 : sta.l !NPos
@@ -986,7 +991,7 @@ DrawFooter:
     rep #$20 : lda.w #!ColV : sta $0776 : sep #$20
 +   lda.l !Name,x
     cmp #$20 : bne +
-    lda #$2D                            ; show blanks as "-"
+    lda #$60                            ; v131: blanks show as "_" (tile $D1, see UnderGlyph)
 +   jsr PutChr
     plx
     inx : cpx #$0006 : bne -
@@ -1736,12 +1741,18 @@ CodexEnter:                 ; M=8 X=16, screen faded out: start the scene for pa
     jml $80814D
 
 org $89F2C0
-ResetScoresL:               ; v74: RESET SCORES in OPTION MODE: the Hall of Heroes table back to the defaults.  JSL from bank 86.
+ResetTableL:                ; v130: RESET CODEX in OPTION MODE.  A = 0 Easy, 1 Normal, 2 Hard, 3 all three: those Hall of Heroes tables back to the defaults.  JSL from bank 86.
     php
     sep #$20
     rep #$10
-    jsr HtDefault
-    jsr HtWrite
+    cmp #$03 : beq .all
+    jsr RstOne
+    plp
+    rtl
+.all:
+    lda #$00 : jsr RstOne
+    lda #$01 : jsr RstOne
+    lda #$02 : jsr RstOne
     plp
     rtl
 

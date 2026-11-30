@@ -16,11 +16,11 @@ Hint10: db "WE FINALLY" : db $00 : db "DESTROYED" : db $00 : db "THE CHIMERA." :
 Hint11: db "THE THIEF" : db $00 : db "SPOTS TRAPS" : db $00 : db "AND MAPS" : db $00 : db "EVERY FLOOR" : db $00 : db "HE REACHES." : db $FF
 Hint12: db "LISTEN TO" : db $00 : db "THE WIND." : db $00 : db "WHAT'S THAT" : db $00 : db "SOUND?" : db $FF
 Hint13: db "WHAT'S THAT" : db $00 : db "NOISE?" : db $00 : db "IT MUST BE" : db $00 : db "THE GROWL" : db $00 : db "OF THE" : db $00 : db "DRAGON." : db $FF
-Hint14: db "THE GOLDEN" : db $00 : db "BOOK TURNS" : db $00 : db "FAKE GOLD" : db $00 : db "COINS INTO" : db $00 : db "REAL ONES." : db $FF
+Hint14: db "THE SCROLL" : db $00 : db "MAKES" : db $00 : db "ENEMIES" : db $00 : db "DROP MORE" : db $00 : db "GOLD." : db $FF
 Hint15: db "THE SWORD" : db $00 : db "STILL WORKS" : db $00 : db "EVEN THOUGH" : db $00 : db "IT WAS SET" : db $00 : db "UP LONG AGO." : db $FF
 Hint16: db "THIS BLAZE" : db $00 : db "FEELS LIKE" : db $00 : db "IT'S" : db $00 : db "STRAIGHT" : db $00 : db "FROM THE" : db $00 : db "DEMON PITS." : db $FF
 Hint17: db "THE WIZARD" : db $00 : db "REPLENISHES" : db $00 : db "YOUR MAGIC" : db $00 : db "BAR." : db $FF
-Hint18: db "THE KING'S" : db $00 : db "CROWN GIVES" : db $00 : db "MAGICAL" : db $00 : db "PROTECTION." : db $FF
+Hint18: db "THE CROWN" : db $00 : db "REDUCES" : db $00 : db "DAMAGE AND" : db $00 : db "REVIVES YOU" : db $00 : db "ONCE A" : db $00 : db "FLOOR." : db $FF
 Hint19: db "THE" : db $00 : db "GAUNTLET" : db $00 : db "ENHANCES" : db $00 : db "SWORDPLAY." : db $FF
 Hint20: db "WHAT IS" : db $00 : db "THIS" : db $00 : db "STRANGE" : db $00 : db "ATMOSPHERE?" : db $FF
 Hint21: db "THESE" : db $00 : db "MONSTERS" : db $00 : db "ARE" : db $00 : db "FEARSOME." : db $FF
@@ -54,7 +54,7 @@ Hint48: db "OPEN" : db $00 : db "DROKMAR'S" : db $00 : db "DOOR WITH" : db $00 :
 Hint49: db "THEY SAY" : db $00 : db "EVIL BEASTS" : db $00 : db "HOLD THE" : db $00 : db "KEY." : db $FF
 Hint50: db "OH LIGHT!" : db $00 : db "GIVE ME" : db $00 : db "COURAGE" : db $00 : db "AND POWER!" : db $FF
     ; leftover bytes of the old block
-    db $FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF
+    db $FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF
 
 org $00CA78            ; floor -> message table, one 3-byte pointer per floor
     dl Hint0

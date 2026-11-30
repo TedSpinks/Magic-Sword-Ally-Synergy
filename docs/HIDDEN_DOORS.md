@@ -21,4 +21,4 @@ The door writes record byte `$0E` (object `+$AE`) to `$0403` at `$05:98D7`, and 
 - Palette 7: empty on floors 1, 7, 17, 34, 39 until the door appears; floor 14 has an enemy that loads its own palette into 7.
 
 ## Thief star
-While the Thief is the active ally, a 16x16 star (the door's crest) blinks at the zone centre on the hidden-chest timing (2 frames in 32). Palette 7 if it holds the door's colours or is empty (then loaded), otherwise a silver palette-0 copy. Hook `$05:9686` -> `StarHook` `$86:FA00` (`src/hack_opt.asm`).
+While the Thief is the active ally, or the Crystal Ball (item `$04` in `$040E`) is the active item, a 16x16 star (the door's crest) blinks at the zone centre on the hidden-chest timing (2 frames in 32). Palette 7 if it holds the door's colours or is empty (then loaded), otherwise a silver palette-0 copy. Hook `$05:9686` -> `StarHook` `$86:FA00` (`src/hack_opt.asm`).

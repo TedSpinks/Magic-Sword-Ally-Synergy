@@ -44,6 +44,9 @@
 !LgBx   = !LgV+44           ; v99: word: pause view: the screen box's left edge in strip pixels (u = 0 at 0)
 !LgBU   = !LgV+46           ; v102: word: strip tile of the boss's B ($FFFF none yet)
 
+!LgSc   = $7E5BE0           ; v128: 16 bytes scratch for BoxMap (in $7E:2600-$6FFF, free after the pause view's copies)
+!LgAnN  = $7E5BFF           ; v128: pause view: how many icons were noted (0-48)
+!LgAn   = $7E5C00           ; v128: pause view, the floor being played: per icon 2 words: where it belongs, where it was put (strip pixels, u x 8)
 !LvBuf  = $7E6000           ; v120: the floor being played, copied from the game's live list $7E:FA00 with an end mark (up to $7E:6FEF)
 !LvMk   = $7E5FF0           ; v120: +0 that floor, +1 $A5 = !LvBuf is valid (both in $7E:2600-$6FFF, which the game never touches)
 !LgQLen = 13                ; v97: a floor not in the log: strip length (odd, so "???" is centred)
@@ -261,7 +264,7 @@ LogDraw:                    ; rebuild the BG3 shadow, the BG1 shadow and the OAM
     lda.l !LgPz : and #$00FF : beq +
     lda #$0018 : sta.l !LgOam       ; v99 pause view: OAM slots 0-5 are the screen box's (on top of the icons)
 +   sep #$20
-    lda #$00 : sta.l !LgMax
+    lda #$00 : sta.l !LgMax : sta.l !LgAnN
     rep #$20                ; title in the big letters, like HALL OF HEROES (the big font has no apostrophe: a small one)
     lda.w #$2C00 : sta $0776
     ldx.w #LgTitle1 : ldy.w #1*32+5 : jsr PutBig
@@ -343,13 +346,14 @@ LogStrip:                   ; one floor.  M=8 X=16
     jsr LogBox
     rts
 
-LogMapped:                  ; C = 1 if floor !LgFl is in the log.  M=8 X=16
-    lda.l !Log
+LogMapped:                  ; C = 1 if floor !LgFl is in the log.  M=8 X=16.  v130: the log of the current difficulty ($0409)
+    jsr LgOffA : tax        ; X = record offset (0 / $10 / $20)
+    lda.l !Log,x
     cmp #$7A : bne .no
-    jsr LgCalc
-    cmp.l !Log+8 : bne .no
+    jsr LgCalc              ; keeps X
+    cmp.l !Log+8,x : bne .no
     lda.l !LgFl
-    rep #$20 : and #$00FF : pha : lsr a : lsr a : lsr a : tax : pla : and #$0007 : tay : sep #$20
+    rep #$20 : and #$00FF : pha : lsr a : lsr a : lsr a : phx : clc : adc $01,s : tax : pla : pla : and #$0007 : tay : sep #$20
     lda.l !Log+1,x
 -   cpy #$0000 : beq +
     lsr a : dey
@@ -732,17 +736,32 @@ LgTitle2: db "S LOG",0
 LgHint1: db "LEFT OR RIGHT TO SCROLL",0
 LgQ:   db "???",0
 
-LgCalc:                     ; A = (sum of the log's 7 bytes) xor $A5.  M=8 X=16
-    phx
-    ldx #$0000
+LgCalc:                     ; A = (sum of the log's 7 bytes) xor $A5.  M=8 X=16.  v130: the current difficulty's record; keeps X and Y
+    phx : phy
+    jsr LgOffA : tax
     lda #$00
-    clc
--   adc.l !Log+1,x
+    ldy #$0007
+-   clc                     ; (the old CPX cleared the carry each pass; DEY does not)
+    adc.l !Log+1,x
     inx
-    cpx #$0007
+    dey
     bne -
     eor #$A5
-    plx
+    ply : plx
+    rts
+LgOffA:                     ; v130: A (16-bit, high byte clear) = log record offset from the game level $0409: 0 Normal, $10 Easy, $20 Hard.  Returns M=8
+    rep #$20
+    lda $0409
+    and #$00FF
+    beq .e
+    cmp #$0002
+    beq .h
+    lda #$0000
+    bra .r
+.e: lda #$0010
+    bra .r
+.h: lda #$0020
+.r: sep #$20
     rts
 
 assert pc() <= $89B000
@@ -855,6 +874,16 @@ LogPauseL:                  ; JSL from PauseHook.  Returns A (8-bit) = 1 back to
     jsr LogClrRows
     stz $2121 : stz $2122 : stz $2122   ; backdrop black
     jsr LogDraw
+    rep #$20                            ; v128: the box sits where the icons put it: start the strip about 12 tiles left of that
+    lda.l !LgBx : clc : adc #$0012 : jsr BoxMap : sec : sbc #$0012
+    lsr a : lsr a : lsr a : sec : sbc #$000C
+    bpl +
+    lda #$0000
++   sep #$20
+    cmp.l !LgX : beq .bxs
+    sta.l !LgX
+    jsr LogDraw
+.bxs:
     lda.l !LgX : clc : adc #28          ; not past the strip's end
     cmp.l !LgMax : bcc +
     beq +
@@ -981,7 +1010,8 @@ LogBox:                     ; pause view: the gold screen box over the floor bei
 .x: rts
 +   rep #$20
     lda.l !LgXs : and #$00FF : asl a : asl a : asl a : sta $0778
-    lda.l !LgBx : clc : adc #$0020 : sec : sbc $0778 : sta $077A      ; screen x of its left edge (strip column 0 = 32 px)
+    lda.l !LgBx : clc : adc #$0012 : jsr BoxMap : sec : sbc #$0012      ; v128: the middle of the screen where the icons put it
+    clc : adc #$0020 : sec : sbc $0778 : sta $077A      ; screen x of its left edge (strip column 0 = 32 px)
     lda.l !LgRow : and #$00FF : asl a : asl a : asl a : sec : sbc #$0005 : sta $077C   ; OAM y: 4 px above the strip
     ldx #$0000
 .p: lda.l LgBoxT,x : and #$00FF : clc : adc $077A
@@ -1082,6 +1112,7 @@ LogPut:                     ; !LgW = tiles it takes (icon + a gap): moved to the
 -   lda $0780 : jsr LogOcc
     sep #$20 : ora.l !LgOcc,x : sta.l !LgOcc,x : rep #$20
     inc $0780 : dec $077E : bne -
+    jsr LogAnchor                   ; v128
     lda.l !LgU : sta.l !LgLast
     clc : adc.l !LgW : and #$00FF : dec a
     sep #$20
@@ -1252,3 +1283,85 @@ LgStartT:                   ; floors 0-50 ($132C / 8)
     db 0, 0, 0, 0, 0, 0, 0, 0,128, 0
 
 assert pc() <= $89F800
+
+org $89AE00                 ; v128: own block (free $89:AC68-$AFFF): the box follows the icons that crowding pushed aside
+LogAnchor:                  ; v128: (pause view, the floor being played) note where this icon belongs and where it was put.  M=16 X=16
+    sep #$20
+    lda.l !LgPz : beq .x
+    lda.l !LgCur : cmp.l !LgFl : bne .x
+    lda.l !LgAnN : cmp #$30 : bcs .x
+    rep #$20
+    and #$00FF : asl a : asl a : tax
+    lda $0786 : asl a : asl a : asl a : sta.l !LgAn,x
+    lda.l !LgU : asl a : asl a : asl a : sta.l !LgAn+2,x
+    sep #$20
+    lda.l !LgAnN : inc a : sta.l !LgAnN
+.x: rep #$20
+    rts
+
+BoxMap:                     ; v128: A = a strip pixel on the true scale -> A = the same place between the icons as drawn (icons that were
+    sta.l !LgSc             ; pushed aside by crowding: the box follows them).  Between the two noted icons around it: linear.  M=16 X=16
+    lda #$0000 : sta.l !LgSc+10         ; +10 found: bit 0 = an icon at or before, bit 1 = one after
+    sep #$20 : lda.l !LgAnN : rep #$20 : and #$00FF
+    bne .have
+    jmp .none
+.have:
+    asl a : asl a : sta.l !LgSc+12      ; end index
+    ldx #$0000
+.lp:
+    lda.l !LgAn,x
+    cmp.l !LgSc : beq .le : bcc .le     ; belongs at or before the screen
+    lda.l !LgSc+10 : and #$0002 : beq .su
+    lda.l !LgAn,x : cmp.l !LgSc+6 : bcs .nx       ; keep the nearest one after
+.su:
+    lda.l !LgAn,x : sta.l !LgSc+6       ; +6 / +8: belongs / put (after)
+    lda.l !LgAn+2,x : sta.l !LgSc+8
+    lda.l !LgSc+10 : ora #$0002 : sta.l !LgSc+10
+    bra .nx
+.le:
+    lda.l !LgSc+10 : and #$0001 : beq .sl
+    lda.l !LgAn,x : cmp.l !LgSc+2 : bcc .nx : beq .nx   ; keep the nearest one before
+.sl:
+    lda.l !LgAn,x : sta.l !LgSc+2       ; +2 / +4: belongs / put (before)
+    lda.l !LgAn+2,x : sta.l !LgSc+4
+    lda.l !LgSc+10 : ora #$0001 : sta.l !LgSc+10
+.nx:
+    inx : inx : inx : inx
+    txa : cmp.l !LgSc+12 : bne .lp
+    lda.l !LgSc+10
+    cmp #$0003 : beq .both
+    cmp #$0001 : beq .onlyl
+    lda.l !LgSc : sec : sbc.l !LgSc+6 : clc : adc.l !LgSc+8 : rts     ; only icons after: keep their shift
+.onlyl:
+    lda.l !LgSc : sec : sbc.l !LgSc+2 : clc : adc.l !LgSc+4 : rts     ; only icons before: keep their shift
+.none:
+    lda.l !LgSc : rts
+.both:                                  ; result = put_before + (b - belongs_before) x (put_after - put_before) / (belongs_after - belongs_before)
+    lda.l !LgSc : sec : sbc.l !LgSc+2 : lsr a : sta.l !LgSc+12                 ; n  (half pixels: all three fit in 8 bits)
+    lda.l !LgSc+6 : sec : sbc.l !LgSc+2 : lsr a : sta.l !LgSc+2                ; t
+    beq .none2
+    lda #$0000 : sta.l !LgSc+6          ; sign of d (the after-icon's belongs is no longer needed)
+    lda.l !LgSc+8 : sec : sbc.l !LgSc+4
+    bpl +
+    eor #$FFFF : inc a
+    pha
+    lda #$0001 : sta.l !LgSc+6
+    pla
++   lsr a : sta.l !LgSc+14              ; |d| in half pixels
+    sep #$20
+    lda.l !LgSc+12 : sta $4202
+    lda.l !LgSc+14 : sta $4203
+    nop : nop : nop : nop : nop : nop : nop : nop : nop : nop
+    rep #$20
+    lda $4216 : sta $4204
+    sep #$20
+    lda.l !LgSc+2 : sta $4206
+    nop : nop : nop : nop : nop : nop : nop : nop : nop : nop : nop : nop
+    rep #$20
+    lda $4214 : asl a : sta.l !LgSc+14  ; x 2: back to pixels
+    lda.l !LgSc+6 : beq +
+    lda.l !LgSc+4 : sec : sbc.l !LgSc+14 : rts
++   lda.l !LgSc+4 : clc : adc.l !LgSc+14 : rts
+.none2:
+    lda.l !LgSc+4 : rts
+
