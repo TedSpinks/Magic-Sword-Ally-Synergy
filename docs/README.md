@@ -4,7 +4,7 @@ Working notes from the development of the patch. They record what was found in t
 
 | File | Contents |
 |---|---|
-| `DEV_HISTORY.md` | Internal builds v45 to v134 (v123 = release 1.0.0, v124 = release 1.0.1, v125 = release 1.0.2, v134 = release 1.1.0): what changed, why, and how it was checked |
+| `DEV_HISTORY.md` | Internal builds v45 to v135 (v123 = release 1.0.0, v124 = release 1.0.1, v125 = release 1.0.2, v135 = release 1.1.1): what changed, why, and how it was checked |
 | `PERK_DECISIONS.md` | The ally perks: decisions, findings and implementation notes |
 | `DOOR_CONTENTS.md` | Cell doors on every floor, what each contents id does, and the original game's door shuffle |
 | `HIDDEN_DOORS.md` | The six hidden warp doors and how they trigger |

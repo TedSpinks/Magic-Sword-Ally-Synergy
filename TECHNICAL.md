@@ -7,7 +7,7 @@ Details that don't belong in the README: building, how the patch is put together
 
 | Patch | IPS size | Patched ROM size | Patched ROM CRC32 |
 |---|---|---|---|
-| `MagicSword_AllySynergy.ips` | 65,710 B | 1 MB | `AA47C030` |
+| `MagicSword_AllySynergy.ips` | 65,734 B | 1 MB | `7E2B2DC6` |
 
 ## Building
 `python3 build.py "/path/to/Magic Sword (USA).sfc" [outdir]` (output goes to `out/` by default, which is not committed):
@@ -79,6 +79,7 @@ The test scripts need save states and the patched core, which are not in the rep
 | `docs/` | Research notes and the development history |
 
 ## Version history
+- **1.1.1:** the Thief's Log "you are here" box stays on the map on looping floors near the end of the floor. See `CHANGELOG.md`.
 - **1.1.0:** the King's Crown's Revive replaces the Amazon's Second Wind; Ninja evade and critical curve 5% to 20%; text updates. See `CHANGELOG.md`.
 - **1.0.2:** fixes a freeze when START is pressed during the attract demo. See `CHANGELOG.md`.
 - **1.0.1:** fixes a possible freeze on RESUME after power-on. See `CHANGELOG.md`.

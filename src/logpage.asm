@@ -46,6 +46,7 @@
 
 !LgSc   = $7E5BE0           ; v128: 16 bytes scratch for BoxMap (in $7E:2600-$6FFF, free after the pause view's copies)
 !LgAnN  = $7E5BFF           ; v128: pause view: how many icons were noted (0-48)
+!LgBL   = $7E5BF0           ; v135: pause view: the furthest right the box's left edge may go (strip pixels): the box stays on the playing floor's strip
 !LgAn   = $7E5C00           ; v128: pause view, the floor being played: per icon 2 words: where it belongs, where it was put (strip pixels, u x 8)
 !LvBuf  = $7E6000           ; v120: the floor being played, copied from the game's live list $7E:FA00 with an end mark (up to $7E:6FEF)
 !LvMk   = $7E5FF0           ; v120: +0 that floor, +1 $A5 = !LvBuf is valid (both in $7E:2600-$6FFF, which the game never touches)
@@ -875,7 +876,7 @@ LogPauseL:                  ; JSL from PauseHook.  Returns A (8-bit) = 1 back to
     stz $2121 : stz $2122 : stz $2122   ; backdrop black
     jsr LogDraw
     rep #$20                            ; v128: the box sits where the icons put it: start the strip about 12 tiles left of that
-    lda.l !LgBx : clc : adc #$0012 : jsr BoxMap : sec : sbc #$0012
+    lda.l !LgBx : clc : adc #$0012 : jsr BoxMap : sec : sbc #$0012 : jsr BoxClamp
     lsr a : lsr a : lsr a : sec : sbc #$000C
     bpl +
     lda #$0000
@@ -1010,7 +1011,8 @@ LogBox:                     ; pause view: the gold screen box over the floor bei
 .x: rts
 +   rep #$20
     lda.l !LgXs : and #$00FF : asl a : asl a : asl a : sta $0778
-    lda.l !LgBx : clc : adc #$0012 : jsr BoxMap : sec : sbc #$0012      ; v128: the middle of the screen where the icons put it
+    lda.l !LgLt : and #$00FF : asl a : asl a : asl a : sec : sbc #$002D : sta.l !LgBL   ; v135: the strip's end less the box's width
+    lda.l !LgBx : clc : adc #$0012 : jsr BoxMap : sec : sbc #$0012 : jsr BoxClamp      ; v128: the middle of the screen where the icons put it
     clc : adc #$0020 : sec : sbc $0778 : sta $077A      ; screen x of its left edge (strip column 0 = 32 px)
     lda.l !LgRow : and #$00FF : asl a : asl a : asl a : sec : sbc #$0005 : sta $077C   ; OAM y: 4 px above the strip
     ldx #$0000
@@ -1297,6 +1299,20 @@ LogAnchor:                  ; v128: (pause view, the floor being played) note wh
     sep #$20
     lda.l !LgAnN : inc a : sta.l !LgAnN
 .x: rep #$20
+    rts
+
+BoxClamp:                   ; v135: A = the box's left edge in strip pixels (where the icons put it).  Crowded icons at a strip's end can put the box
+    sta.l !LgSc+14          ; past it; on a looping floor the screen then wraps round to the start.  Show the box at the end where most of it is:
+    lda.l !LgBL : clc : adc #$002D      ; the strip's end.  The screen's real middle at or past it -> at the start (left edge 8)
+    sta.l !LgSc+12
+    lda.l !LgBx : clc : adc #$0012
+    cmp.l !LgSc+12 : bcs .w
+    lda.l !LgSc+14
+    bmi .ok
+    cmp.l !LgBL : bcc .ok : beq .ok     ; else no further right than !LgBL
+    lda.l !LgBL
+.ok: rts
+.w: lda #$0008
     rts
 
 BoxMap:                     ; v128: A = a strip pixel on the true scale -> A = the same place between the icons as drawn (icons that were

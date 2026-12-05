@@ -1,6 +1,6 @@
 # Development history
 
-Internal build numbers (v45 to v128). Build v123 is release 1.0.0; build v124 is release 1.0.1; build v125 is release 1.0.2; build v128 is release 1.1.0. Addresses are SNES LoROM; "the author" is the project's author and playtester.
+Internal build numbers (v45 to v135). Build v123 is release 1.0.0; build v124 is release 1.0.1; build v125 is release 1.0.2; build v128 is release 1.1.0; build v135 is release 1.1.1. Addresses are SNES LoROM; "the author" is the project's author and playtester.
 
 ## v45
 Fixed: save slot screen (and the recorded best-credit floor) read the floor from $0404 (ones digit shown by the HUD) instead of $0403 (the floor number). FLOOR 22 showed as 02. Slot screen now reads run-state byte +$10 ($0403); RecordBest stores $0403. Existing best-credit floors already saved in SRAM keep the old (ones digit) value until that slot is replayed.
@@ -458,3 +458,6 @@ Playtest report: a door would not open with "1" key shown, but did with 2 and th
 Tests: floor 17 state, Wizard + Ball: star on 6 of 100 frames (2 in 32, at the zone centre), none without the ball (100 frames identical to v133), Thief + Ball identical to Thief alone. The Magic Items page shows the new text. The author then confirmed on RetroArch (Snes9x core) on floors 1, 7, 14, 17, 34 and 39: the star shows with the ball, goes away with another item, and comes back with the Thief. Not run on Mesen (not deterministic for frame comparisons); bsnes ran without problems but the star was not captured there.
 
 Note: the game clears the active item at every floor start (`STZ $040E` at `$80:8332`), so a resumed save never has the ball; a test ROM with that store NOPed was used for the saves.
+
+## v135 - 1.1.1: Thief's Log box on looping floors
+Thief's Log pause view: the gold box was missing on floor 19 near the exit. v128's BoxMap makes the box follow icons that crowding pushed aside, and at the end of a strip the last icons are pushed past the strip's end (here 24 px), so the box went off the right edge (screen x 267) and was hidden. New `BoxClamp` keeps the box on the strip: its left edge goes no further right than (strip length x 8 - $2D) strip pixels (`!LgBL`, $7E:5BF0, set by `LogBox`). On a looping floor the real screen can straddle the seam; the box is drawn whole at the end where most of it is: if the screen's real middle (`!LgBx` + $12) is at or past the strip's end, the box goes to the start (left edge 8), else to the end. Test: the author's floor 19 state (Hard, looping floor) with the scroll set to 2300, 2440, 2500 (box at the end), 2546 (at the start), 1500 and 100 (unchanged); the floor 23 state is pixel-identical to v134.

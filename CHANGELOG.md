@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+Bug fix. Saved runs work as they are.
+- **Thief's Log map:** the gold "you are here" box could disappear on a looping floor (floors 9, 19, 22 and 33) when you were near the end of the floor, because the screen there wraps round to the start. The box now always shows, on whichever end of the map holds more of your screen.
+
 ## 1.1.0
 Balance and text update. Saved runs from earlier versions work as they are.
 - **The King's Crown gets Revive.** Once per floor, a hit that would end your run leaves you with 4 life blocks (64 points) instead, with a REVIVED! pop-up. It still reduces the damage from every hit a little.
